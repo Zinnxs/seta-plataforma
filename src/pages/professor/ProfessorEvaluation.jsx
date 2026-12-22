@@ -27,6 +27,7 @@ export function ProfessorEvaluation({ discipline, disciplines, onChangeDisciplin
       <EvaluationConfig
         key={discipline.id + String(discipline.gradesClosed)}
         discipline={discipline}
+        canEditPassingGrade={false}
         onSave={(cfg) => saveDisciplineConfig(discipline.id, cfg)}
       />
     </>

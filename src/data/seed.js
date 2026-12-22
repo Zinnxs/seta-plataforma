@@ -54,6 +54,18 @@ export const INTERNSHIP_CATEGORIES = [
 export const internshipCategoryLabel = (id) =>
   INTERNSHIP_CATEGORIES.find((c) => c.id === id)?.label ?? 'Atividade Prática';
 
+/** Categorias institucionais do Calendário Semestral */
+export const CALENDAR_CATEGORIES = [
+  { id: 'semestre', label: 'Início / Fim de Semestre', tone: 'blue' },
+  { id: 'feriado', label: 'Feriado / Recesso', tone: 'green' },
+  { id: 'provas', label: 'Semana de Provas', tone: 'red' },
+  { id: 'evento', label: 'Evento / Culto', tone: 'brand' },
+  { id: 'administrativo', label: 'Administrativo', tone: 'neutral' },
+];
+
+export const calendarCategoryLabel = (id) =>
+  CALENDAR_CATEGORIES.find((c) => c.id === id)?.label ?? 'Evento';
+
 /** Lista padrão sugerida de documentos de matrícula */
 export const DEFAULT_ENROLLMENT_DOCUMENTS = [
   {
@@ -136,6 +148,8 @@ export function createSeed() {
       studentTargets: {},
     },
     internships: [],
+    calendarEvents: [],
+    forumTopics: [],
     announcements: [
       {
         id: 'ann-init',

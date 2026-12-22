@@ -61,7 +61,11 @@ const TABLES = [
   'seta_announcements',
   'seta_pre_registrations',
   'seta_enrollment_docs_config',
-  'seta_student_documents'
+  'seta_student_documents',
+  'seta_internship_config',
+  'seta_internships',
+  'seta_calendar_events',
+  'seta_forum_topics'
 ];
 
 async function runBackup() {

@@ -3,7 +3,7 @@
  * - Se Supabase estiver configurado: sincroniza diretamente com o banco PostgreSQL na nuvem.
  * - Se não estiver configurado: opera em cache localStorage local.
  */
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createSeed, DEFAULT_ENROLLMENT_DOCUMENTS } from '../data/seed';
 import { supabase, isSupabaseConfigured, saveSupabaseCredentials, credentialsSource } from './supabase';
 
@@ -21,14 +21,97 @@ function loadLocal(key, fallback) {
   }
 }
 
+function loadInitialData() {
+  const seed = createSeed();
+  const parsed = loadLocal(DATA_KEY, () => null);
+  if (!parsed || typeof parsed !== 'object') return seed;
+  return {
+    ...seed,
+    ...parsed,
+    enrollmentDocsConfig: parsed.enrollmentDocsConfig || seed.enrollmentDocsConfig,
+    studentDocuments:
+      parsed.studentDocuments && typeof parsed.studentDocuments === 'object' ? parsed.studentDocuments : {},
+    internshipConfig: parsed.internshipConfig || seed.internshipConfig,
+    internships: Array.isArray(parsed.internships) ? parsed.internships : [],
+    calendarEvents: Array.isArray(parsed.calendarEvents) ? parsed.calendarEvents : [],
+    forumTopics: Array.isArray(parsed.forumTopics) ? parsed.forumTopics : [],
+  };
+}
+
+function mapCalendarEventFromDb(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    category: row.category || 'evento',
+    date: row.date,
+    endDate: row.end_date || '',
+    time: row.time || '',
+    location: row.location || '',
+    description: row.description || '',
+    targetAudience: row.target_audience || 'todos',
+    createdBy: row.created_by || 'Direção Geral',
+    createdAt: row.created_at,
+  };
+}
+
+function mapCalendarEventToDb(ev) {
+  return {
+    id: ev.id,
+    title: ev.title,
+    category: ev.category || 'evento',
+    date: ev.date,
+    end_date: ev.endDate || null,
+    time: ev.time || null,
+    location: ev.location || null,
+    description: ev.description || null,
+    target_audience: ev.targetAudience || 'todos',
+    created_by: ev.createdBy || 'Direção Geral',
+    created_at: ev.createdAt || new Date().toISOString(),
+  };
+}
+
+function mapForumTopicFromDb(row) {
+  return {
+    id: row.id,
+    disciplineId: row.discipline_id,
+    authorId: row.author_id,
+    authorName: row.author_name,
+    authorRole: row.author_role,
+    title: row.title,
+    content: row.content,
+    pinned: Boolean(row.pinned),
+    replies: Array.isArray(row.replies) ? row.replies : [],
+    createdAt: row.created_at,
+    updatedAt: row.updated_at || row.created_at,
+  };
+}
+
+function mapForumTopicToDb(t) {
+  return {
+    id: t.id,
+    discipline_id: t.disciplineId,
+    author_id: t.authorId,
+    author_name: t.authorName,
+    author_role: t.authorRole,
+    title: t.title,
+    content: t.content,
+    pinned: Boolean(t.pinned),
+    replies: Array.isArray(t.replies) ? t.replies : [],
+    created_at: t.createdAt || new Date().toISOString(),
+    updated_at: t.updatedAt || new Date().toISOString(),
+  };
+}
+
 export function StoreProvider({ children }) {
-  const [data, setData] = useState(() => loadLocal(DATA_KEY, createSeed));
+  const [data, setData] = useState(loadInitialData);
+  const dataRef = useRef(data);
   const [session, setSession] = useState(() => loadLocal(SESSION_KEY, () => null));
   const [syncStatus, setSyncStatus] = useState(isSupabaseConfigured ? 'syncing' : 'local_only');
   const [lastSyncError, setLastSyncError] = useState(null);
 
-  // Salva no cache local do navegador sempre que houver alteração
+  // Salva no cache local do navegador e mantém referência síncrona atualizada
   useEffect(() => {
+    dataRef.current = data;
     localStorage.setItem(DATA_KEY, JSON.stringify(data));
   }, [data]);
 
@@ -258,8 +341,37 @@ export function StoreProvider({ children }) {
           console.warn('Tabela seta_internships ainda não existe no Supabase.');
         }
 
+        // Carrega eventos do Calendário Semestral (com fallback seguro)
+        let loadedCalendarEvents = null;
+        try {
+          const { data: calRows, error: calErr } = await supabase
+            .from('seta_calendar_events')
+            .select('*')
+            .order('date', { ascending: true });
+          if (!calErr && Array.isArray(calRows)) {
+            loadedCalendarEvents = calRows.map(mapCalendarEventFromDb);
+          }
+        } catch {
+          console.warn('Tabela seta_calendar_events ainda não existe no Supabase.');
+        }
+
+        // Carrega tópicos do Fórum por Disciplina (com fallback seguro)
+        let loadedForumTopics = null;
+        try {
+          const { data: forumRows, error: forumErr } = await supabase
+            .from('seta_forum_topics')
+            .select('*')
+            .order('created_at', { ascending: false });
+          if (!forumErr && Array.isArray(forumRows)) {
+            loadedForumTopics = forumRows.map(mapForumTopicFromDb);
+          }
+        } catch {
+          console.warn('Tabela seta_forum_topics ainda não existe no Supabase.');
+        }
+
         if (isMounted) {
-          setData((prev) => ({
+          const prev = dataRef.current;
+          const merged = {
             ...prev,
             professors,
             admins: admins.length > 0 ? admins : prev.admins,
@@ -280,8 +392,12 @@ export function StoreProvider({ children }) {
               defaultTargetHours: 100,
               studentTargets: {},
             },
-            internships: loadedInternships !== null && loadedInternships.length > 0 ? loadedInternships : (prev.internships || []),
-          }));
+            internships: loadedInternships !== null ? loadedInternships : (prev.internships || []),
+            calendarEvents: loadedCalendarEvents !== null ? loadedCalendarEvents : (prev.calendarEvents || []),
+            forumTopics: loadedForumTopics !== null ? loadedForumTopics : (prev.forumTopics || []),
+          };
+          dataRef.current = merged;
+          setData(merged);
           setSyncStatus('synced');
           setLastSyncError(null);
         }
@@ -317,13 +433,13 @@ export function StoreProvider({ children }) {
     return user;
   }, [session, data]);
 
-  /** Aplica alteração local com resposta imediata e sincroniza em segundo plano */
-  const update = (fn) =>
-    setData((prev) => {
-      const next = structuredClone(prev);
-      fn(next);
-      return next;
-    });
+  /** Aplica alteração local síncrona via dataRef para garantir leitura e sync imediatos mesmo sob React 19 StrictMode */
+  const update = (fn) => {
+    const next = structuredClone(dataRef.current);
+    fn(next);
+    dataRef.current = next;
+    setData(next);
+  };
 
   // Funções assíncronas para sincronização com Supabase
   const syncGradeToSupabase = async (discId, studentId, record) => {
@@ -729,6 +845,127 @@ export function StoreProvider({ children }) {
     }
   };
 
+  const syncCalendarEventToSupabase = async (ev) => {
+    if (!isSupabaseConfigured || !supabase) return;
+    try {
+      setSyncStatus('syncing');
+      const { error } = await supabase
+        .from('seta_calendar_events')
+        .upsert(mapCalendarEventToDb(ev), { onConflict: 'id' });
+      if (error) console.warn('Aviso ao sincronizar evento do calendário no Supabase:', error.message);
+      setSyncStatus('synced');
+    } catch (e) {
+      console.warn('Falha ao sincronizar evento do calendário:', e);
+    }
+  };
+
+  const deleteCalendarEventFromSupabase = async (eventId) => {
+    if (!isSupabaseConfigured || !supabase) return;
+    try {
+      setSyncStatus('syncing');
+      await supabase.from('seta_calendar_events').delete().eq('id', eventId);
+      setSyncStatus('synced');
+    } catch (e) {
+      console.warn('Falha ao remover evento do calendário no Supabase:', e);
+    }
+  };
+
+  const syncForumTopicToSupabase = async (topic) => {
+    if (!isSupabaseConfigured || !supabase) return;
+    try {
+      setSyncStatus('syncing');
+      const { error } = await supabase
+        .from('seta_forum_topics')
+        .upsert(mapForumTopicToDb(topic), { onConflict: 'id' });
+      if (error) console.warn('Aviso ao sincronizar tópico do fórum no Supabase:', error.message);
+      setSyncStatus('synced');
+    } catch (e) {
+      console.warn('Falha ao sincronizar tópico do fórum:', e);
+    }
+  };
+
+  const deleteForumTopicFromSupabase = async (topicId) => {
+    if (!isSupabaseConfigured || !supabase) return;
+    try {
+      setSyncStatus('syncing');
+      await supabase.from('seta_forum_topics').delete().eq('id', topicId);
+      setSyncStatus('synced');
+    } catch (e) {
+      console.warn('Falha ao remover tópico do fórum no Supabase:', e);
+    }
+  };
+
+  const deleteForumTopicsByDisciplineFromSupabase = async (discId) => {
+    if (!isSupabaseConfigured || !supabase) return;
+    try {
+      setSyncStatus('syncing');
+      await supabase.from('seta_forum_topics').delete().eq('discipline_id', discId);
+      setSyncStatus('synced');
+    } catch (e) {
+      console.warn('Falha ao remover tópicos da disciplina no Supabase:', e);
+    }
+  };
+
+  const uploadInternshipFile = async (studentId, file) => {
+    if (!file) return { success: false, error: 'Nenhum arquivo fornecido.' };
+    const MAX_SIZE = 15 * 1024 * 1024; // 15MB
+    if (file.size > MAX_SIZE) {
+      return { success: false, error: 'O arquivo excede o limite máximo permitido de 15MB.' };
+    }
+    const ALLOWED_EXTS = ['.pdf', '.png', '.jpg', '.jpeg', '.webp'];
+    const ALLOWED_MIMES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
+    const lowerName = (file.name || '').toLowerCase();
+    const hasValidExt = ALLOWED_EXTS.some((ext) => lowerName.endsWith(ext));
+    const hasValidMime = ALLOWED_MIMES.includes((file.type || '').toLowerCase());
+    if (!hasValidExt && !hasValidMime) {
+      return {
+        success: false,
+        error: 'Formato inválido. Envie a folha de estágio em PDF ou imagem (PNG, JPG, JPEG ou WEBP).',
+      };
+    }
+
+    const cleanFileName = (file.name || 'folha_estagio').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const filePath = `estagios/${studentId || 'geral'}/${Date.now()}_${cleanFileName}`;
+    let fileUrl = '';
+
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const { error: uploadErr } = await supabase.storage
+          .from('seta-trabalhos')
+          .upload(filePath, file, {
+            upsert: true,
+            contentType: file.type || 'application/octet-stream',
+          });
+        if (!uploadErr) {
+          const { data: urlData } = supabase.storage.from('seta-trabalhos').getPublicUrl(filePath);
+          fileUrl = urlData.publicUrl;
+        } else {
+          fileUrl = URL.createObjectURL(file);
+        }
+      } catch {
+        fileUrl = URL.createObjectURL(file);
+      }
+    } else {
+      fileUrl = URL.createObjectURL(file);
+    }
+
+    return {
+      success: true,
+      fileUrl,
+      fileName: file.name,
+      fileSize: file.size,
+    };
+  };
+
+  const isModeratorFor = (disciplines, disciplineId) => {
+    if (!session || !currentUser || !disciplineId) return false;
+    if (session.role === 'admin') return true;
+    if (session.role === 'professor') {
+      return (disciplines || []).some((disc) => disc.id === disciplineId && disc.professorId === currentUser.id);
+    }
+    return false;
+  };
+
   const actions = {
     /** Login com validação real de e-mail e senha */
     login(email, password) {
@@ -891,8 +1128,10 @@ export function StoreProvider({ children }) {
         delete d.grades[discId];
         d.assignments = d.assignments.filter((a) => a.disciplineId !== discId);
         d.lessons = d.lessons.filter((l) => l.disciplineId !== discId);
+        d.forumTopics = (d.forumTopics || []).filter((t) => t.disciplineId !== discId);
       });
       deleteDisciplineFromSupabase(discId);
+      deleteForumTopicsByDisciplineFromSupabase(discId);
     },
 
     setScore(discId, studentId, evalId, value) {
@@ -1317,6 +1556,9 @@ export function StoreProvider({ children }) {
       if (cfgToSync) syncInternshipConfigToSupabase(cfgToSync);
     },
 
+    /** Upload compartilhado da folha de estágio (PDF ou imagem, até 15MB) */
+    uploadInternshipFile,
+
     /** Aluno registrar/solicitar nova atividade de estágio (entra como 'em_analise') */
     async submitStudentInternship(studentId, payload, file = null) {
       let fileUrl = '';
@@ -1324,35 +1566,13 @@ export function StoreProvider({ children }) {
       let fileSize = 0;
 
       if (file) {
-        const MAX_SIZE = 15 * 1024 * 1024; // 15MB
-        if (file.size > MAX_SIZE) {
-          return { success: false, error: 'O arquivo excede o limite máximo permitido de 15MB.' };
+        const uploadRes = await uploadInternshipFile(studentId, file);
+        if (!uploadRes.success) {
+          return { success: false, error: uploadRes.error };
         }
-        fileName = file.name;
-        fileSize = file.size;
-        const cleanFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-        const filePath = `estagios/${studentId}/${Date.now()}_${cleanFileName}`;
-
-        if (isSupabaseConfigured && supabase) {
-          try {
-            const { error: uploadErr } = await supabase.storage
-              .from('seta-trabalhos')
-              .upload(filePath, file, {
-                upsert: true,
-                contentType: file.type || 'application/octet-stream',
-              });
-            if (!uploadErr) {
-              const { data: urlData } = supabase.storage.from('seta-trabalhos').getPublicUrl(filePath);
-              fileUrl = urlData.publicUrl;
-            } else {
-              fileUrl = URL.createObjectURL(file);
-            }
-          } catch {
-            fileUrl = URL.createObjectURL(file);
-          }
-        } else {
-          fileUrl = URL.createObjectURL(file);
-        }
+        fileUrl = uploadRes.fileUrl;
+        fileName = uploadRes.fileName;
+        fileSize = uploadRes.fileSize;
       }
 
       const realMinutes = Number(payload.realDurationMinutes) || 30;
@@ -1393,11 +1613,26 @@ export function StoreProvider({ children }) {
     },
 
     /** Direção lançar horas de estágio diretamente para um aluno (já entra como 'aprovado') */
-    addAdminInternship(payload) {
+    async addAdminInternship(payload, file = null) {
+      let fileUrl = '';
+      let fileName = '';
+      let fileSize = 0;
+
+      if (file) {
+        const uploadRes = await uploadInternshipFile(payload.studentId || 'admin', file);
+        if (!uploadRes.success) {
+          return { success: false, error: uploadRes.error };
+        }
+        fileUrl = uploadRes.fileUrl;
+        fileName = uploadRes.fileName;
+        fileSize = uploadRes.fileSize;
+      }
+
       const realMinutes = Number(payload.realDurationMinutes) || 30;
-      const countedHours = payload.approvedHours !== undefined
-        ? Number(payload.approvedHours)
-        : Math.round((realMinutes / 60) * 2 * 100) / 100;
+      const countedHours =
+        payload.approvedHours !== undefined && payload.approvedHours !== null
+          ? Number(payload.approvedHours)
+          : Math.round((realMinutes / 60) * 2 * 100) / 100;
 
       const record = {
         id: `int-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1411,13 +1646,13 @@ export function StoreProvider({ children }) {
         requestedHours: countedHours,
         approvedHours: countedHours,
         status: 'aprovado',
-        fileUrl: '',
-        fileName: '',
-        fileSize: 0,
+        fileUrl,
+        fileName,
+        fileSize,
         studentNotes: (payload.studentNotes || '').trim(),
         reviewNotes: (payload.reviewNotes || 'Horas lançadas e homologadas pela Direção Geral (regra 2×).').trim(),
         createdBy: 'admin',
-        reviewedBy: 'Direção Geral',
+        reviewedBy: currentUser?.name || 'Direção Geral',
         reviewedAt: new Date().toISOString(),
         createdAt: new Date().toISOString(),
       };
@@ -1428,37 +1663,67 @@ export function StoreProvider({ children }) {
       });
 
       syncInternshipToSupabase(record);
-      return record;
+      return { success: true, record };
     },
 
     /** Direção aprovar, ajustar horas, recusar ou editar um registro de estágio */
-    reviewInternship(internshipId, patch) {
-      let recordToSync = null;
+    async reviewInternship(internshipId, patch = {}, file = null) {
+      let filePatch = {};
+      if (file) {
+        const existing = (dataRef.current.internships || []).find((i) => i.id === internshipId);
+        const uploadRes = await uploadInternshipFile(existing?.studentId || patch.studentId || 'admin', file);
+        if (!uploadRes.success) {
+          return { success: false, error: uploadRes.error };
+        }
+        filePatch = {
+          fileUrl: uploadRes.fileUrl,
+          fileName: uploadRes.fileName,
+          fileSize: uploadRes.fileSize,
+        };
+      }
+
+      const cleanPatch = Object.fromEntries(
+        Object.entries(patch || {}).filter(([, value]) => value !== undefined)
+      );
+
+      const currentList = Array.isArray(dataRef.current.internships) ? dataRef.current.internships : [];
+      const curr = currentList.find((i) => i.id === internshipId);
+      if (!curr) {
+        return { success: true, record: null };
+      }
+
+      const nextStatus = cleanPatch.status ?? curr.status;
+      let nextApprovedHours = curr.approvedHours ?? null;
+      if (nextStatus === 'rejeitado') {
+        nextApprovedHours = null;
+      } else if (nextStatus === 'aprovado') {
+        nextApprovedHours = Number(
+          cleanPatch.approvedHours !== undefined && cleanPatch.approvedHours !== null
+            ? cleanPatch.approvedHours
+            : (curr.approvedHours ?? curr.requestedHours ?? 0)
+        );
+      } else if (cleanPatch.approvedHours !== undefined) {
+        nextApprovedHours = cleanPatch.approvedHours !== null ? Number(cleanPatch.approvedHours) : null;
+      }
+
+      const updated = {
+        ...curr,
+        ...cleanPatch,
+        ...filePatch,
+        status: nextStatus,
+        approvedHours: nextApprovedHours,
+        reviewedBy: currentUser?.name || 'Direção Geral',
+        reviewedAt: new Date().toISOString(),
+      };
+
       update((d) => {
         if (!Array.isArray(d.internships)) d.internships = [];
         const idx = d.internships.findIndex((i) => i.id === internshipId);
-        if (idx === -1) return;
-        const curr = d.internships[idx];
-        const nextStatus = patch.status ?? curr.status;
-        const nextApprovedHours =
-          patch.approvedHours !== undefined && patch.approvedHours !== null
-            ? Number(patch.approvedHours)
-            : nextStatus === 'aprovado'
-            ? Number(curr.approvedHours ?? curr.requestedHours)
-            : curr.approvedHours;
-
-        const updated = {
-          ...curr,
-          ...patch,
-          status: nextStatus,
-          approvedHours: nextApprovedHours,
-          reviewedBy: 'Direção Geral',
-          reviewedAt: new Date().toISOString(),
-        };
-        d.internships[idx] = updated;
-        recordToSync = updated;
+        if (idx !== -1) d.internships[idx] = updated;
       });
-      if (recordToSync) syncInternshipToSupabase(recordToSync);
+
+      syncInternshipToSupabase(updated);
+      return { success: true, record: updated };
     },
 
     /** Direção excluir um registro de estágio */
@@ -1468,6 +1733,166 @@ export function StoreProvider({ children }) {
         d.internships = d.internships.filter((i) => i.id !== internshipId);
       });
       deleteInternshipFromSupabase(internshipId);
+    },
+
+    /* ============================================================================
+     * MÓDULO DO CALENDÁRIO SEMESTRAL
+     * ============================================================================ */
+
+    addCalendarEvent(event) {
+      const record = {
+        id: event.id || `cal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: (event.title || '').trim(),
+        category: event.category || 'evento',
+        date: event.date,
+        endDate: event.endDate || '',
+        time: (event.time || '').trim(),
+        location: (event.location || '').trim(),
+        description: (event.description || '').trim(),
+        targetAudience: event.targetAudience || 'todos',
+        createdBy: event.createdBy || currentUser?.name || 'Direção Geral',
+        createdAt: event.createdAt || new Date().toISOString(),
+      };
+      update((d) => {
+        if (!Array.isArray(d.calendarEvents)) d.calendarEvents = [];
+        d.calendarEvents.push(record);
+      });
+      syncCalendarEventToSupabase(record);
+      return record;
+    },
+
+    updateCalendarEvent(updated) {
+      let toSync = null;
+      update((d) => {
+        if (!Array.isArray(d.calendarEvents)) d.calendarEvents = [];
+        const idx = d.calendarEvents.findIndex((e) => e.id === updated.id);
+        if (idx !== -1) {
+          d.calendarEvents[idx] = { ...d.calendarEvents[idx], ...updated };
+          toSync = { ...d.calendarEvents[idx] };
+        }
+      });
+      if (toSync) syncCalendarEventToSupabase(toSync);
+    },
+
+    deleteCalendarEvent(eventId) {
+      update((d) => {
+        if (!Array.isArray(d.calendarEvents)) return;
+        d.calendarEvents = d.calendarEvents.filter((e) => e.id !== eventId);
+      });
+      deleteCalendarEventFromSupabase(eventId);
+    },
+
+    /* ============================================================================
+     * MÓDULO DO FÓRUM POR DISCIPLINA
+     * ============================================================================ */
+
+    canModerateDiscipline(disciplineId) {
+      return isModeratorFor(dataRef.current.disciplines, disciplineId);
+    },
+
+    addForumTopic(disciplineId, { title, content }) {
+      if (!currentUser || !session || !disciplineId) return null;
+      const cleanTitle = (title || '').trim();
+      const cleanContent = (content || '').trim();
+      if (!cleanTitle || !cleanContent) return null;
+
+      const now = new Date().toISOString();
+      const topic = {
+        id: `top-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        disciplineId,
+        authorId: currentUser.id,
+        authorName: currentUser.name || 'Usuário',
+        authorRole: session.role,
+        title: cleanTitle,
+        content: cleanContent,
+        pinned: false,
+        replies: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      update((d) => {
+        if (!Array.isArray(d.forumTopics)) d.forumTopics = [];
+        d.forumTopics.unshift(topic);
+      });
+      syncForumTopicToSupabase(topic);
+      return topic;
+    },
+
+    addForumReply(topicId, content) {
+      if (!currentUser || !session || !topicId) return null;
+      const cleanContent = (content || '').trim();
+      if (!cleanContent) return null;
+
+      const now = new Date().toISOString();
+      const reply = {
+        id: `rep-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        authorId: currentUser.id,
+        authorName: currentUser.name || 'Usuário',
+        authorRole: session.role,
+        content: cleanContent,
+        createdAt: now,
+      };
+
+      let toSync = null;
+      update((d) => {
+        if (!Array.isArray(d.forumTopics)) d.forumTopics = [];
+        const topic = d.forumTopics.find((t) => t.id === topicId);
+        if (!topic) return;
+        if (!Array.isArray(topic.replies)) topic.replies = [];
+        topic.replies.push(reply);
+        topic.updatedAt = now;
+        toSync = { ...topic, replies: [...topic.replies] };
+      });
+      if (toSync) {
+        syncForumTopicToSupabase(toSync);
+        return reply;
+      }
+      return null;
+    },
+
+    togglePinForumTopic(topicId) {
+      let toSync = null;
+      update((d) => {
+        if (!Array.isArray(d.forumTopics)) d.forumTopics = [];
+        const topic = d.forumTopics.find((t) => t.id === topicId);
+        if (!topic || !isModeratorFor(d.disciplines, topic.disciplineId)) return;
+        topic.pinned = !topic.pinned;
+        topic.updatedAt = new Date().toISOString();
+        toSync = { ...topic };
+      });
+      if (toSync) syncForumTopicToSupabase(toSync);
+    },
+
+    deleteForumTopic(topicId) {
+      let deleted = false;
+      update((d) => {
+        if (!Array.isArray(d.forumTopics)) return;
+        const topic = d.forumTopics.find((t) => t.id === topicId);
+        if (!topic) return;
+        const canDelete = topic.authorId === currentUser?.id || isModeratorFor(d.disciplines, topic.disciplineId);
+        if (!canDelete) return;
+        d.forumTopics = d.forumTopics.filter((t) => t.id !== topicId);
+        deleted = true;
+      });
+      if (deleted) deleteForumTopicFromSupabase(topicId);
+    },
+
+    deleteForumReply(topicId, replyId) {
+      let toSync = null;
+      update((d) => {
+        if (!Array.isArray(d.forumTopics)) return;
+        const topic = d.forumTopics.find((t) => t.id === topicId);
+        if (!topic || !Array.isArray(topic.replies)) return;
+        const reply = topic.replies.find((r) => r.id === replyId);
+        if (!reply) return;
+        const canDelete = reply.authorId === currentUser?.id || isModeratorFor(d.disciplines, topic.disciplineId);
+        if (!canDelete) return;
+        topic.replies = topic.replies.filter((r) => r.id !== replyId);
+        topic.updatedAt = new Date().toISOString();
+        toSync = { ...topic, replies: [...topic.replies] };
+      });
+      if (toSync) syncForumTopicToSupabase(toSync);
     },
 
     saveSupabaseCredentials,

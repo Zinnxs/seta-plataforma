@@ -1,20 +1,18 @@
 import React, { useState, useRef } from 'react';
 import { 
   Award, 
+  BookOpen,
   FileText, 
   Video, 
   Bell, 
   Printer, 
   Upload, 
-  CheckCircle2, 
   Clock, 
   Calendar, 
+  CalendarDays,
+  ChevronRight,
   MessageSquare, 
-  Download,
-  AlertTriangle,
-  Info,
   Mail,
-  RefreshCw,
   ExternalLink,
   AlertCircle,
   FileCheck,
@@ -24,31 +22,27 @@ import { Layout } from '../../components/Layout';
 import { useStore } from '../../lib/store';
 import { StudentDocumentsView } from './StudentDocumentsView';
 import { StudentInternshipView } from './StudentInternshipView';
-import { computeResult, describeFormula, isNum, pointsTotal } from '../../lib/grades';
-import { fmtDate, fmtDateTime, fmtGrade, fmtSize, isPast, personName } from '../../lib/format';
-import { typeLabel } from '../../data/seed';
+import { StudentDisciplineRoom } from './StudentDisciplineRoom';
+import { CalendarView } from '../../components/CalendarView';
+import { computeResult, isNum, pointsTotal } from '../../lib/grades';
+import { firstName, fmtDate, fmtGrade, personName } from '../../lib/format';
 import { 
-  Avatar, 
   Badge, 
   Button, 
   Card, 
-  CardHeader, 
   EmptyState, 
   Field, 
   Input, 
   Modal, 
   PageHeader, 
   StatusBadge, 
-  Tabs,
-  Callout,
-  Textarea,
   cn
 } from '../../components/ui';
-import { LessonList } from '../../components/LessonList';
 
 export function StudentApp() {
   const { data, currentUser, submitWork, uploadAssignmentFile } = useStore();
-  const [page, setPage] = useState('boletim');
+  const [page, setPage] = useState('materias');
+  const [selectedDiscId, setSelectedDiscId] = useState(null);
   const [uploadingAssignment, setUploadingAssignment] = useState(null);
 
   if (!currentUser) {
@@ -81,8 +75,6 @@ export function StudentApp() {
     return { ...a, discipline: disc, professor: prof, submission: sub || null, evalItem };
   });
 
-  const pendingAssignments = assignments.filter(a => !a.submission);
-
   // Verificação de obrigatoriedade de envio de documentos de matrícula por ano letivo
   const docsConfig = data.enrollmentDocsConfig || { requiredYears: ['2027'], documents: [] };
   const studentYear = String(student?.year || '2027');
@@ -93,24 +85,62 @@ export function StudentApp() {
   const pendingDocsCount = requiredDocs.filter(d => !studentDocs[d.id] || studentDocs[d.id].status === 'rejeitado').length;
 
   const nav = [
-    { id: 'boletim', label: 'Boletim oficial', icon: Award },
-    { id: 'trabalhos', label: 'Trabalhos', icon: FileText, count: pendingAssignments.length },
-    { id: 'estagio', label: 'Horas de estágio', icon: Clock },
-    { id: 'aulas', label: 'Aulas e materiais', icon: Video },
-    { id: 'avisos', label: 'Mural de avisos', icon: Bell },
+    { id: 'materias', label: 'Minhas Matérias', icon: BookOpen },
+    { id: 'boletim', label: 'Boletim Oficial', icon: Award },
+    { id: 'calendario', label: 'Calendário Semestral', icon: CalendarDays },
+    { id: 'estagio', label: 'Horas de Estágio', icon: Clock },
+    { id: 'avisos', label: 'Mural de Avisos', icon: Bell },
   ];
 
   if (isRequiredYear) {
     nav.push({
       id: 'documentos',
-      label: 'Documentos de matrícula',
+      label: 'Documentos de Matrícula',
       icon: FileCheck,
       count: pendingDocsCount > 0 ? pendingDocsCount : undefined,
     });
   }
 
+  const handleNavigate = (nextPage) => {
+    setPage(nextPage);
+    if (nextPage === 'materias') {
+      setSelectedDiscId(null);
+    }
+    window.scrollTo({ top: 0 });
+  };
+
+  const activeRoomRow = selectedDiscId ? studentRows.find((r) => r.discipline.id === selectedDiscId) : null;
+
   return (
-    <Layout nav={nav} page={page} onNavigate={setPage} roleLabel="Aluno">
+    <Layout nav={nav} page={page} onNavigate={handleNavigate} roleLabel="Aluno">
+      {page === 'materias' && (
+        activeRoomRow ? (
+          <StudentDisciplineRoom
+            discipline={activeRoomRow.discipline}
+            professor={activeRoomRow.professor}
+            rec={activeRoomRow.rec}
+            res={activeRoomRow.res}
+            assignments={assignments.filter((a) => a.disciplineId === activeRoomRow.discipline.id)}
+            lessons={(data.lessons || []).filter((l) => l.disciplineId === activeRoomRow.discipline.id)}
+            onBack={() => setSelectedDiscId(null)}
+            onOpenSubmit={(a) => setUploadingAssignment(a)}
+          />
+        ) : (
+          <StudentDisciplinesGrid
+            student={student}
+            period={data.institution.period}
+            rows={studentRows}
+            assignments={assignments}
+            lessons={data.lessons || []}
+            forumTopics={data.forumTopics || []}
+            onOpenRoom={(discId) => {
+              setSelectedDiscId(discId);
+              window.scrollTo({ top: 0 });
+            }}
+          />
+        )
+      )}
+
       {page === 'boletim' && (
         <StudentReportCard 
           student={student} 
@@ -119,26 +149,22 @@ export function StudentApp() {
         />
       )}
 
+      {page === 'calendario' && (
+        <>
+          <PageHeader
+            title="Calendário Semestral"
+            subtitle="Eventos institucionais, datas de entrega de trabalhos e programação de aulas do seminário."
+          />
+          <CalendarView role="aluno" />
+        </>
+      )}
+
       {page === 'documentos' && isRequiredYear && (
         <StudentDocumentsView student={student} />
       )}
 
       {page === 'estagio' && (
         <StudentInternshipView student={student} />
-      )}
-
-      {page === 'trabalhos' && (
-        <StudentAssignments 
-          assignments={assignments} 
-          onOpenSubmit={(a) => setUploadingAssignment(a)} 
-        />
-      )}
-
-      {page === 'aulas' && (
-        <StudentLessons 
-          lessons={data.lessons} 
-          disciplines={data.disciplines} 
-        />
       )}
 
       {page === 'avisos' && (
@@ -161,6 +187,191 @@ export function StudentApp() {
         />
       )}
     </Layout>
+  );
+}
+
+function StudentDisciplinesGrid({
+  student,
+  period,
+  rows,
+  assignments,
+  lessons,
+  forumTopics,
+  onOpenRoom,
+}) {
+  const [statusFilter, setStatusFilter] = useState('em_andamento');
+
+  const getDiscStatus = (d) => d.status || (d.gradesClosed ? 'concluida' : 'em_andamento');
+  const activeCount = rows.filter((r) => getDiscStatus(r.discipline) === 'em_andamento').length;
+  const concludedCount = rows.filter((r) => getDiscStatus(r.discipline) === 'concluida').length;
+  const futureCount = rows.filter((r) => getDiscStatus(r.discipline) === 'futura').length;
+
+  const filteredRows =
+    statusFilter === 'todas'
+      ? rows
+      : rows.filter((r) => getDiscStatus(r.discipline) === statusFilter);
+
+  return (
+    <div className="space-y-6">
+      {/* Saudação e identificação acadêmica */}
+      <div className="flex flex-col justify-between gap-4 border-b border-black/[0.06] pb-5 sm:flex-row sm:items-end dark:border-white/[0.08]">
+        <div>
+          <div className="mb-1.5 flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[11px] uppercase tracking-wider text-[#6E6A63] dark:text-[#9E9C96]">
+              {student.course || 'Bacharel em Teologia'} · Matrícula {student.enrollment}
+            </span>
+            <span className="text-stone-300 dark:text-stone-700">•</span>
+            <span className="text-[11px] font-medium text-[#B48636] dark:text-[#E0A94E]">
+              Período {period}
+            </span>
+          </div>
+          <h1 className="font-serif text-3xl font-semibold tracking-tight text-[#1D1B18] dark:text-[#EDEDE8]">
+            Olá, {firstName(student.name)}
+          </h1>
+          <p className="mt-1 text-xs text-[#6E6A63] dark:text-[#9E9C96]">
+            Seminário Teológico Aliança · Acesse cada matéria para ver notas, trabalhos, aulas, links e fórum
+          </p>
+        </div>
+      </div>
+
+      {/* Filtros de situação das matérias */}
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div>
+          <h2 className="text-sm font-semibold text-[#1D1B18] dark:text-[#EDEDE8]">Minhas Matérias</h2>
+          <p className="text-xs text-[#6E6A63] dark:text-[#9E9C96]">
+            Selecione uma disciplina para abrir a sala completa da matéria.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-black/[0.04] bg-stone-100/90 p-1 text-xs sm:flex-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden dark:border-white/[0.06] dark:bg-white/[0.05]">
+          {[
+            { id: 'em_andamento', label: 'Em Andamento', count: activeCount },
+            { id: 'concluida', label: 'Concluídas', count: concludedCount },
+            { id: 'futura', label: 'Futuras', count: futureCount },
+            { id: 'todas', label: 'Todas', count: rows.length },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setStatusFilter(tab.id)}
+              className={cn(
+                'cursor-pointer whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition',
+                statusFilter === tab.id
+                  ? 'bg-white text-[#1D1B18] shadow-xs dark:bg-[#22242B] dark:text-[#EDEDE8]'
+                  : 'text-[#6E6A63] hover:text-[#1D1B18] dark:text-[#9E9C96] dark:hover:text-[#EDEDE8]'
+              )}
+            >
+              {tab.label} ({tab.count})
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Grade de cartões das disciplinas */}
+      {rows.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={BookOpen}
+            title="Nenhuma disciplina cadastrada"
+            text="As matérias do semestre aparecerão aqui assim que forem cadastradas pela Direção."
+          />
+        </Card>
+      ) : filteredRows.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={BookOpen}
+            title={`Nenhuma matéria ${
+              statusFilter === 'concluida' ? 'concluída' : statusFilter === 'futura' ? 'futura' : 'em andamento'
+            }`}
+            text="Alterne os filtros acima para visualizar as outras matérias do seu curso."
+          />
+        </Card>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {filteredRows.map(({ discipline, professor, res }) => {
+            const discStatus = getDiscStatus(discipline);
+            const maxPossible = pointsTotal(discipline.evaluations) || 10.0;
+            const discAssignments = assignments.filter((a) => a.disciplineId === discipline.id);
+            const pendingCount = discAssignments.filter((a) => !a.submission).length;
+            const lessonsCount = lessons.filter((l) => l.disciplineId === discipline.id).length;
+            const forumCount = forumTopics.filter((t) => t.disciplineId === discipline.id).length;
+
+            return (
+              <Card
+                key={discipline.id}
+                onClick={() => onOpenRoom(discipline.id)}
+                className="group flex cursor-pointer flex-col justify-between p-5 transition-all hover:border-[#B48636]/40 hover:shadow-md dark:hover:border-[#E0A94E]/40"
+              >
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-[#B48636] dark:text-[#E0A94E]">
+                          {discipline.code}
+                        </span>
+                        {discStatus === 'concluida' ? (
+                          <Badge tone="green">Concluída</Badge>
+                        ) : discStatus === 'futura' ? (
+                          <Badge tone="neutral">Futura</Badge>
+                        ) : (
+                          <Badge tone="brand">Em Andamento</Badge>
+                        )}
+                      </div>
+                      <h3 className="mt-1.5 text-base font-semibold text-[#1D1B18] group-hover:text-[#9B7028] dark:text-[#EDEDE8] dark:group-hover:text-[#E0A94E]">
+                        {discipline.name}
+                      </h3>
+                      <p className="mt-0.5 text-xs text-[#6E6A63] dark:text-[#9E9C96]">
+                        Docente: {personName(professor)}
+                        {discipline.schedule ? ` · ${discipline.schedule}` : ''}
+                      </p>
+                    </div>
+
+                    <div className="shrink-0 text-right">
+                      <span className="block text-[11px] text-[#6E6A63] dark:text-[#9E9C96]">Pontuação</span>
+                      <span className="text-xl font-bold tabular-nums text-[#1D1B18] dark:text-[#EDEDE8]">
+                        {fmtGrade(res.final ?? res.sum ?? res.total)}
+                        <span className="text-xs font-normal text-[#6E6A63] dark:text-[#9E9C96]">
+                          {' '}
+                          / {maxPossible.toFixed(1).replace('.', ',')}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Resumo rápido de atividades da sala */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusBadge status={res.status} result={res} />
+                    {pendingCount > 0 && (
+                      <Badge tone="amber">
+                        <FileText className="h-3 w-3" />
+                        {pendingCount} {pendingCount === 1 ? 'trabalho pendente' : 'trabalhos pendentes'}
+                      </Badge>
+                    )}
+                    <Badge tone="neutral">
+                      <Video className="h-3 w-3" />
+                      {lessonsCount} {lessonsCount === 1 ? 'aula/link' : 'aulas/links'}
+                    </Badge>
+                    <Badge tone="neutral">
+                      <MessageSquare className="h-3 w-3" />
+                      {forumCount} {forumCount === 1 ? 'tópico' : 'tópicos'}
+                    </Badge>
+                  </div>
+                </div>
+
+                <div className="mt-5 flex items-center justify-between border-t border-black/[0.05] pt-3.5 dark:border-white/[0.06]">
+                  <span className="text-xs text-[#6E6A63] dark:text-[#9E9C96]">
+                    Carga: {discipline.workload || 60}h · Corte: {Number(discipline.passingGrade ?? 7.0).toFixed(1).replace('.', ',')} pts
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#B48636] group-hover:translate-x-0.5 transition-transform dark:text-[#E0A94E]">
+                    Abrir matéria <ChevronRight className="h-4 w-4" />
+                  </span>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -377,195 +588,6 @@ function StudentReportCard({ student, rows, period }) {
           </div>
         )}
       </div>
-    </>
-  );
-}
-
-function StudentAssignments({ assignments, onOpenSubmit }) {
-  const [filter, setFilter] = useState('todos');
-
-  const pending = assignments.filter(a => !a.submission);
-  const submitted = assignments.filter(a => a.submission);
-
-  const visible = filter === 'pendentes' ? pending : filter === 'entregues' ? submitted : assignments;
-
-  return (
-    <>
-      <PageHeader
-        title="Trabalhos e Atividades"
-        subtitle="Envie seus ensaios, exegeses e fichamentos e acompanhe a pontuação atribuída pelo professor."
-      />
-
-      <div className="mb-6">
-        <Tabs
-          value={filter}
-          onChange={setFilter}
-          tabs={[
-            { id: 'todos', label: 'Todos', count: assignments.length },
-            { id: 'pendentes', label: 'Pendentes', count: pending.length },
-            { id: 'entregues', label: 'Entregues', count: submitted.length },
-          ]}
-        />
-      </div>
-
-      {visible.length === 0 ? (
-        <Card>
-          <EmptyState icon={FileText} title="Nenhuma atividade neste filtro" text="Suas atividades acadêmicas aparecerão aqui." />
-        </Card>
-      ) : (
-        <div className="space-y-4">
-          {visible.map(a => {
-            const sub = a.submission;
-            const maxPts = a.evalItem?.maxPoints ? Number(a.evalItem.maxPoints).toFixed(1).replace('.', ',') : null;
-            const expired = isPast(a.dueDate);
-            const subType = a.submissionType || 'upload';
-
-            return (
-              <Card key={a.id} className="p-5">
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-stone-100 dark:border-stone-800 pb-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-semibold text-[#B48636] dark:text-[#E0A94E] font-mono whitespace-nowrap">{a.discipline?.code}</span>
-                      <span className="text-xs text-[#6E6A63] dark:text-[#9E9C96]">· {a.discipline?.name}</span>
-
-                      {subType === 'upload' && (
-                        <Badge tone="blue" className="gap-1">
-                          <Upload className="h-3 w-3" /> Pela Plataforma (Arquivo)
-                        </Badge>
-                      )}
-                      {subType === 'email' && (
-                        <Badge tone="brand" className="gap-1">
-                          <Mail className="h-3 w-3" /> Envio por E-mail
-                        </Badge>
-                      )}
-                      {subType === 'custom' && (
-                        <Badge tone="neutral" className="gap-1">
-                          <MessageSquare className="h-3 w-3" /> Personalizado / WhatsApp
-                        </Badge>
-                      )}
-                    </div>
-
-                    <h3 className="text-base font-semibold text-stone-900 dark:text-stone-50 mt-1">{a.title}</h3>
-                    
-                    <p className="text-xs text-stone-500 dark:text-stone-400 mt-1 flex items-center gap-2">
-                      <Calendar className="h-3.5 w-3.5" /> Prazo final: <strong>{fmtDate(a.dueDate)}</strong>
-                      {expired && !sub && (
-                        <span className="text-rose-600 dark:text-rose-400 font-semibold">(Prazo encerrado)</span>
-                      )}
-                    </p>
-                  </div>
-
-                  <div>
-                    {sub ? (
-                      sub.grade !== null ? (
-                        <div className="text-right">
-                          <span className="text-xs text-stone-400 block">Pontos Obtidos</span>
-                          <span className="text-lg font-bold text-brand-600 dark:text-brand-400">
-                            {fmtGrade(sub.grade)} {maxPts && <span className="text-xs font-normal text-stone-400">/ {maxPts} pts</span>}
-                          </span>
-                        </div>
-                      ) : (
-                        <Badge tone="amber">Aguardando correção</Badge>
-                      )
-                    ) : expired ? (
-                      <Badge tone="red">Prazo encerrado</Badge>
-                    ) : (
-                      <Badge tone="amber">Pendente de envio</Badge>
-                    )}
-                  </div>
-                </div>
-
-                <p className="text-sm text-stone-600 dark:text-stone-300 mt-3 leading-relaxed">
-                  {a.description}
-                </p>
-
-                {subType === 'email' && a.destinationEmail && (
-                  <div className="mt-3 p-3 rounded-xl bg-brand-50/60 dark:bg-brand-950/40 border border-brand-200 dark:border-brand-900/50 text-xs text-stone-700 dark:text-stone-300 flex items-center gap-2">
-                    <Mail className="h-4 w-4 text-brand-600 shrink-0" />
-                    <span>E-mail para envio: <strong>{a.destinationEmail}</strong></span>
-                  </div>
-                )}
-
-                {subType === 'custom' && a.customInstructions && (
-                  <div className="mt-3 p-3 rounded-xl bg-stone-50 dark:bg-stone-800/40 border border-stone-200 dark:border-stone-800 text-xs text-stone-700 dark:text-stone-300 flex items-start gap-2">
-                    <Info className="h-4 w-4 text-stone-500 shrink-0 mt-0.5" />
-                    <div>
-                      <strong className="block">Instruções do professor:</strong>
-                      <p className="mt-0.5">{a.customInstructions}</p>
-                    </div>
-                  </div>
-                )}
-
-                {sub ? (
-                  <div className="mt-4 space-y-3 pt-3 border-t border-stone-100 dark:border-stone-800">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl bg-stone-50 dark:bg-stone-800/40 text-xs text-stone-600 dark:text-stone-300">
-                      <div className="flex items-center gap-2.5">
-                        <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
-                        <div>
-                          <span className="font-semibold text-stone-800 dark:text-stone-100">{sub.fileName || 'Trabalho entregue'}</span>
-                          <span className="text-stone-400 block text-[11px]">
-                            {sub.fileSize ? `${sub.fileSize} · ` : ''}Entregue em {fmtDateTime(sub.submittedAt)}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        {sub.fileUrl && (
-                          <a
-                            href={sub.fileUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            download={sub.fileName}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-stone-700 border border-stone-200 dark:border-stone-600 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-600 transition"
-                          >
-                            <Download className="h-3.5 w-3.5" /> Ver meu arquivo
-                          </a>
-                        )}
-
-                        {/* Permite substituir antes do prazo se o professor ainda não corrigiu */}
-                        {!expired && sub.grade === null && (
-                          <Button size="sm" variant="secondary" onClick={() => onOpenSubmit(a)}>
-                            <RefreshCw className="h-3.5 w-3.5" /> Substituir envio
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-
-                    {sub.studentNote && (
-                      <div className="text-xs text-stone-500 dark:text-stone-400 px-3">
-                        <strong>Minha observação:</strong> <em>"{sub.studentNote}"</em>
-                      </div>
-                    )}
-
-                    {sub.feedback && (
-                      <div className="p-3.5 rounded-xl bg-brand-50/60 dark:bg-brand-900/20 border border-brand-200/50 dark:border-brand-800/50 space-y-1">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-brand-800 dark:text-brand-200">
-                          <MessageSquare className="h-3.5 w-3.5" /> Parecer do Professor:
-                        </div>
-                        <p className="text-xs text-stone-700 dark:text-stone-300 italic pl-5">
-                          "{sub.feedback}"
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="mt-4 flex justify-end">
-                    {expired ? (
-                      <Button disabled variant="secondary" className="cursor-not-allowed opacity-60">
-                        Prazo encerrado
-                      </Button>
-                    ) : (
-                      <Button onClick={() => onOpenSubmit(a)}>
-                        <Upload className="h-4 w-4" /> Enviar trabalho
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </Card>
-            );
-          })}
-        </div>
-      )}
     </>
   );
 }
@@ -833,18 +855,6 @@ function SubmitWorkModal({ assignment, student, professor, onClose, onSubmit, on
         )}
       </div>
     </Modal>
-  );
-}
-
-function StudentLessons({ lessons, disciplines }) {
-  return (
-    <>
-      <PageHeader
-        title="Salas de Aula e Materiais"
-        subtitle="Assista às videoaulas gravadas, acesse as transmissões ao vivo e baixe as apostilas de estudo."
-      />
-      <LessonList lessons={lessons} showDiscipline disciplines={disciplines} />
-    </>
   );
 }
 

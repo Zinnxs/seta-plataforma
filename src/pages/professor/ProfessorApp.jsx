@@ -1,9 +1,22 @@
 import { useState } from 'react';
-import { ClipboardList, FileText, LayoutDashboard, SlidersHorizontal, Video, Bell, Calendar, AlertCircle } from 'lucide-react';
+import {
+  AlertCircle,
+  Bell,
+  Calendar,
+  CalendarDays,
+  ClipboardList,
+  FileText,
+  LayoutDashboard,
+  MessageSquare,
+  SlidersHorizontal,
+  Video,
+} from 'lucide-react';
 import { Layout } from '../../components/Layout';
 import { useStore } from '../../lib/store';
 import { fmtDate } from '../../lib/format';
-import { Badge, Card, EmptyState, PageHeader } from '../../components/ui';
+import { Badge, Card, DisciplineSelect, EmptyState, PageHeader } from '../../components/ui';
+import { CalendarView } from '../../components/CalendarView';
+import { DisciplineForum } from '../../components/DisciplineForum';
 import { ProfessorOverview } from './ProfessorOverview';
 import { ProfessorGrades } from './ProfessorGrades';
 import { ProfessorEvaluation } from './ProfessorEvaluation';
@@ -39,6 +52,8 @@ export function ProfessorApp() {
     { id: 'avaliacao', label: 'Critérios de avaliação', icon: SlidersHorizontal },
     { id: 'trabalhos', label: 'Trabalhos', icon: FileText, count: pendingReviews },
     { id: 'aulas', label: 'Aulas e materiais', icon: Video },
+    { id: 'forum', label: 'Fórum da matéria', icon: MessageSquare },
+    { id: 'calendario', label: 'Calendário Semestral', icon: CalendarDays },
     { id: 'avisos', label: 'Quadro de avisos', icon: Bell, count: data.announcements.length },
   ];
 
@@ -57,6 +72,38 @@ export function ProfessorApp() {
       {page === 'avaliacao' && <ProfessorEvaluation {...props} />}
       {page === 'trabalhos' && <ProfessorAssignments {...props} />}
       {page === 'aulas' && <ProfessorLessons {...props} />}
+      {page === 'forum' && (
+        myDisciplines.length === 0 || !discipline ? (
+          <>
+            <PageHeader title="Fórum da matéria" subtitle="Seminário Teológico Aliança" />
+            <Card>
+              <EmptyState
+                icon={MessageSquare}
+                title="Nenhuma disciplina encontrada"
+                text="Você ainda não possui matérias vinculadas ao seu perfil de docente para este período."
+              />
+            </Card>
+          </>
+        ) : (
+          <>
+            <PageHeader
+              title="Fórum da matéria"
+              subtitle="Acompanhe dúvidas dos alunos, fixe avisos importantes e modere discussões da sua disciplina."
+              actions={<DisciplineSelect disciplines={myDisciplines} value={discipline.id} onChange={setDiscId} />}
+            />
+            <DisciplineForum key={discipline.id} discipline={discipline} />
+          </>
+        )
+      )}
+      {page === 'calendario' && (
+        <>
+          <PageHeader
+            title="Calendário Semestral"
+            subtitle="Eventos institucionais, datas de entrega de trabalhos e programação das suas aulas."
+          />
+          <CalendarView role="professor" professorDisciplineIds={myDisciplines.map((d) => d.id)} />
+        </>
+      )}
       {page === 'avisos' && <ProfessorAnnouncementsView announcements={data.announcements} />}
     </Layout>
   );

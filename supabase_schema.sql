@@ -143,10 +143,6 @@ CREATE TABLE IF NOT EXISTS seta_student_documents (
 -- PERMISSÕES E POLÍTICAS DE ACESSO LIVRE (RLS PARA ANON E AUTHENTICATED)
 -- =========================================================================
 
-GRANT USAGE ON SCHEMA public TO anon, authenticated;
-GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated;
-GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
-
 ALTER TABLE seta_users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE seta_disciplines ENABLE ROW LEVEL SECURITY;
 ALTER TABLE seta_grades ENABLE ROW LEVEL SECURITY;
@@ -189,8 +185,44 @@ CREATE TABLE IF NOT EXISTS seta_internships (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+-- 12. Tabela de Eventos do Calendário Semestral
+CREATE TABLE IF NOT EXISTS seta_calendar_events (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'evento', -- 'semestre' | 'feriado' | 'provas' | 'evento' | 'administrativo'
+  date TEXT NOT NULL,                      -- YYYY-MM-DD (data inicial)
+  end_date TEXT,                           -- YYYY-MM-DD (opcional, para períodos/semanas)
+  time TEXT,                               -- Ex.: '19h30'
+  location TEXT,
+  description TEXT,
+  target_audience TEXT NOT NULL DEFAULT 'todos', -- 'todos' | 'alunos' | 'professores'
+  created_by TEXT DEFAULT 'Direção Geral',
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 13. Tabela de Fórum por Disciplina (Tópicos + Respostas JSONB)
+CREATE TABLE IF NOT EXISTS seta_forum_topics (
+  id TEXT PRIMARY KEY,
+  discipline_id TEXT NOT NULL,
+  author_id TEXT NOT NULL,
+  author_name TEXT NOT NULL,
+  author_role TEXT NOT NULL CHECK (author_role IN ('aluno', 'professor', 'admin')),
+  title TEXT NOT NULL,
+  content TEXT NOT NULL,
+  pinned BOOLEAN NOT NULL DEFAULT false,
+  replies JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
+
 ALTER TABLE seta_internship_config ENABLE ROW LEVEL SECURITY;
 ALTER TABLE seta_internships ENABLE ROW LEVEL SECURITY;
+ALTER TABLE seta_calendar_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE seta_forum_topics ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Public access seta_users" ON seta_users;
 CREATE POLICY "Public access seta_users" ON seta_users FOR ALL TO public USING (true) WITH CHECK (true);
@@ -224,6 +256,12 @@ CREATE POLICY "Public access seta_internship_config" ON seta_internship_config F
 
 DROP POLICY IF EXISTS "Public access seta_internships" ON seta_internships;
 CREATE POLICY "Public access seta_internships" ON seta_internships FOR ALL TO public USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Public access seta_calendar_events" ON seta_calendar_events;
+CREATE POLICY "Public access seta_calendar_events" ON seta_calendar_events FOR ALL TO public USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Public access seta_forum_topics" ON seta_forum_topics;
+CREATE POLICY "Public access seta_forum_topics" ON seta_forum_topics FOR ALL TO public USING (true) WITH CHECK (true);
 
 -- =========================================================================
 -- BUCKET DE ARMAZENAMENTO DE ARQUIVOS (SUPABASE STORAGE)

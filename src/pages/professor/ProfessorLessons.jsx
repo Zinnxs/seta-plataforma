@@ -4,6 +4,20 @@ import { useStore } from '../../lib/store';
 import { LessonList } from '../../components/LessonList';
 import { Button, DisciplineSelect, EmptyState, Field, Input, Modal, PageHeader, Tabs, Textarea } from '../../components/ui';
 
+function normalizeExternalUrl(raw) {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  if (/^(javascript|data|vbscript):/i.test(trimmed)) return null;
+  const withProtocol = /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withProtocol);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
 export function ProfessorLessons({ discipline, disciplines, onChangeDiscipline }) {
   const { data, addLesson, updateLesson, deleteLesson } = useStore();
   const [creating, setCreating] = useState(false);
@@ -68,29 +82,39 @@ export function ProfessorLessons({ discipline, disciplines, onChangeDiscipline }
   );
 }
 
+function todayYmdLocal() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 function LessonFormModal({ discipline, lesson, modules, onClose, onSave }) {
   const isEditing = Boolean(lesson);
   const [kind, setKind] = useState(lesson?.kind || 'gravada');
-  const [form, setForm] = useState({
+  const [form, setForm] = useState(() => ({
     module: lesson?.module ?? (modules[modules.length - 1] ?? 'Módulo 1'),
     title: lesson?.title ?? '',
-    date: lesson?.date ?? new Date().toISOString().slice(0, 10),
+    date: lesson?.date ?? todayYmdLocal(),
     duration: lesson?.duration ?? '',
     url: lesson?.url ?? '',
     summary: lesson?.summary ?? '',
     materials: lesson?.materials
       ? lesson.materials.map((m) => (typeof m === 'string' ? m : m.name)).join('\n')
       : '',
-  });
+  }));
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
-  const valid = form.title.trim() && form.date;
+  const normalizedUrl = kind === 'link' ? normalizeExternalUrl(form.url) : null;
+  const showUrlError = kind === 'link' && Boolean(form.url.trim()) && !normalizedUrl;
+  const valid = Boolean(form.title.trim() && form.date && (kind !== 'link' || normalizedUrl));
 
   return (
     <Modal
       open
       onClose={onClose}
-      title={isEditing ? 'Editar aula' : 'Nova aula'}
+      title={isEditing ? 'Editar conteúdo' : 'Novo conteúdo'}
       description={`${discipline.code} · ${discipline.name}`}
       footer={
         <>
@@ -106,9 +130,9 @@ function LessonFormModal({ discipline, lesson, modules, onClose, onSave }) {
                 module: form.module.trim() || 'Geral',
                 title: form.title.trim(),
                 date: form.date,
-                duration: form.duration.trim() || (kind === 'ao_vivo' ? '19h30' : '—'),
+                duration: form.duration.trim() || (kind === 'ao_vivo' ? '19h30' : kind === 'link' ? 'Link externo' : '—'),
                 kind,
-                url: form.url.trim(),
+                url: kind === 'link' ? normalizedUrl || '' : form.url.trim(),
                 summary: form.summary.trim(),
                 materials: form.materials
                   .split('\n')
@@ -118,7 +142,7 @@ function LessonFormModal({ discipline, lesson, modules, onClose, onSave }) {
               })
             }
           >
-            {isEditing ? 'Salvar alterações' : 'Publicar aula'}
+            {isEditing ? 'Salvar alterações' : kind === 'link' ? 'Publicar material' : 'Publicar aula'}
           </Button>
         </>
       }
@@ -130,6 +154,7 @@ function LessonFormModal({ discipline, lesson, modules, onClose, onSave }) {
           tabs={[
             { id: 'gravada', label: 'Aula gravada' },
             { id: 'ao_vivo', label: 'Aula ao vivo' },
+            { id: 'link', label: 'Link / Material' },
           ]}
         />
         <Field label="Módulo">
@@ -140,21 +165,36 @@ function LessonFormModal({ discipline, lesson, modules, onClose, onSave }) {
             ))}
           </datalist>
         </Field>
-        <Field label="Título da aula">
-          <Input value={form.title} onChange={set('title')} placeholder="Ex.: A justificação pela fé" />
+        <Field label={kind === 'link' ? 'Título do material ou referência' : 'Título da aula'}>
+          <Input
+            value={form.title}
+            onChange={set('title')}
+            placeholder={kind === 'link' ? 'Ex.: Apostila de Hermenêutica (Google Drive)' : 'Ex.: A justificação pela fé'}
+          />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Data">
             <Input type="date" value={form.date} onChange={set('date')} />
           </Field>
-          <Field label={kind === 'ao_vivo' ? 'Horário' : 'Duração'}>
-            <Input value={form.duration} onChange={set('duration')} placeholder={kind === 'ao_vivo' ? '19h30' : '1h30'} />
+          <Field label={kind === 'ao_vivo' ? 'Horário' : kind === 'link' ? 'Fonte / Tipo (opcional)' : 'Duração'}>
+            <Input
+              value={form.duration}
+              onChange={set('duration')}
+              placeholder={kind === 'ao_vivo' ? '19h30' : kind === 'link' ? 'Google Drive · PDF' : '1h30'}
+            />
           </Field>
         </div>
         <Field
-          label={kind === 'ao_vivo' ? 'Link da sala (Google Meet / Zoom)' : 'Link do vídeo (YouTube não listado / Vimeo)'}
+          label={
+            kind === 'ao_vivo'
+              ? 'Link da sala (Google Meet / Zoom)'
+              : kind === 'link'
+              ? 'Link do material (Google Drive, PDF, artigo ou referência)'
+              : 'Link do vídeo (YouTube não listado / Vimeo)'
+          }
+          hint={showUrlError ? 'Informe uma URL válida com http:// ou https://' : undefined}
         >
-          <Input value={form.url} onChange={set('url')} placeholder="https://" />
+          <Input value={form.url} onChange={set('url')} placeholder="https://" required={kind === 'link'} />
         </Field>
         <Field label="Resumo">
           <Textarea rows={2} value={form.summary} onChange={set('summary')} />

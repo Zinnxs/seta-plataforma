@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Info, Lock, Plus, Trash2, HelpCircle } from 'lucide-react';
+import { Check, Info, Lock, Plus, Trash2 } from 'lucide-react';
 import { EVALUATION_TYPES, RECOVERY_RULES } from '../data/seed';
 import { describeFormula, pointsTotal } from '../lib/grades';
 import { Button, Callout, Card, CardHeader, Field, Input, Select, cn } from './ui';
@@ -16,14 +16,12 @@ const newId = () => `ev-${Date.now().toString(36)}-${Math.random().toString(36).
 /**
  * Editor dos critérios de avaliação de uma disciplina no modelo por soma de pontos.
  */
-export function EvaluationConfig({ discipline, onSave }) {
-  if (!discipline) return null;
-
+export function EvaluationConfig({ discipline, onSave, canEditPassingGrade = false }) {
   const initial = {
-    evaluations: discipline.evaluations || [],
-    passingGrade: discipline.passingGrade ?? 7.0,
-    maxAbsences: discipline.maxAbsences ?? 15,
-    recoveryRule: discipline.recoveryRule ?? 'substitui_menor',
+    evaluations: discipline?.evaluations || [],
+    passingGrade: Number(discipline?.passingGrade ?? 7.0),
+    maxAbsences: Number(discipline?.maxAbsences ?? 15),
+    recoveryRule: discipline?.recoveryRule ?? 'substitui_menor',
   };
   const [evals, setEvals] = useState(initial.evaluations);
   const [passingGrade, setPassingGrade] = useState(initial.passingGrade);
@@ -31,12 +29,30 @@ export function EvaluationConfig({ discipline, onSave }) {
   const [recoveryRule, setRecoveryRule] = useState(initial.recoveryRule);
   const [saved, setSaved] = useState(false);
 
+  if (!discipline) return null;
+
   const locked = discipline.gradesClosed;
+  const effectivePassingGrade = canEditPassingGrade ? passingGrade : initial.passingGrade;
+  const normalizedPassingGrade = canEditPassingGrade
+    ? (passingGrade === '' ? '' : Number(passingGrade))
+    : initial.passingGrade;
+  const normalizedMaxAbsences = maxAbsences === '' ? '' : Number(maxAbsences);
+  const formattedPassingGrade = Number(effectivePassingGrade || 0).toFixed(1).replace('.', ',');
   const total = pointsTotal(evals);
-  const valid = evals.length > 0 && Math.abs(total - 10.0) < 0.05 && evals.every((e) => e.name.trim());
-  const current = { evaluations: evals, passingGrade, maxAbsences, recoveryRule };
+  const valid =
+    evals.length > 0 &&
+    Math.abs(total - 10.0) < 0.05 &&
+    evals.every((e) => e.name.trim()) &&
+    normalizedPassingGrade !== '' &&
+    normalizedMaxAbsences !== '';
+  const current = {
+    evaluations: evals,
+    passingGrade: normalizedPassingGrade,
+    maxAbsences: normalizedMaxAbsences,
+    recoveryRule,
+  };
   const dirty = JSON.stringify(current) !== JSON.stringify(initial);
-  const removed = discipline.evaluations.filter((e) => !evals.some((x) => x.id === e.id));
+  const removed = (discipline.evaluations || []).filter((e) => !evals.some((x) => x.id === e.id));
 
   const updateEval = (id, patch) => setEvals((list) => list.map((e) => (e.id === id ? { ...e, ...patch } : e)));
   const removeEval = (id) => setEvals((list) => list.filter((e) => e.id !== id));
@@ -70,7 +86,7 @@ export function EvaluationConfig({ discipline, onSave }) {
     onSave({
       ...current,
       evaluations: evals.map((e) => ({ ...e, name: e.name.trim(), maxPoints: Number(e.maxPoints) })),
-      passingGrade: Number(passingGrade),
+      passingGrade: canEditPassingGrade ? Number(passingGrade) : Number(discipline.passingGrade ?? 7.0),
       maxAbsences: Number(maxAbsences),
     });
     setSaved(true);
@@ -83,7 +99,7 @@ export function EvaluationConfig({ discipline, onSave }) {
     <div className="space-y-6">
       {/* Alerta explicativo do modelo por soma */}
       <Callout icon={Info} tone="brand">
-        <strong>Sistema por Soma de Pontos:</strong> No SETA a nota final é a <strong>soma direta</strong> das notas obtidas pelo aluno. O professor distribui os 10,0 pontos da disciplina entre as atividades, e o aluno precisa somar no mínimo <strong>7,0 pontos</strong> para ser aprovado.
+        <strong>Sistema por Soma de Pontos:</strong> No SETA a nota final é a <strong>soma direta</strong> das notas obtidas pelo aluno. O professor distribui os 10,0 pontos da disciplina entre as atividades, e o aluno precisa somar no mínimo <strong>{formattedPassingGrade} pontos</strong> para ser aprovado.
       </Callout>
 
       {locked && (
@@ -207,15 +223,25 @@ export function EvaluationConfig({ discipline, onSave }) {
           <Card>
             <CardHeader title="Critérios de aprovação direta" />
             <div className="grid grid-cols-2 gap-3 p-5">
-              <Field label="Nota somada mínima" hint="Total somado necessário">
+              <Field
+                label={
+                  <span className="inline-flex items-center">
+                    {!canEditPassingGrade && <Lock className="h-3 w-3 inline mr-1 text-stone-400" />}
+                    Nota somada mínima
+                  </span>
+                }
+                hint={!canEditPassingGrade ? 'Definida exclusivamente pela Direção' : 'Total somado necessário'}
+              >
                 <Input
                   type="number"
                   step="0.5"
                   min="0"
                   max="10"
-                  value={passingGrade}
-                  disabled={locked}
-                  onChange={(e) => setPassingGrade(e.target.value)}
+                  value={effectivePassingGrade}
+                  disabled={locked || !canEditPassingGrade}
+                  onChange={(e) => {
+                    if (canEditPassingGrade) setPassingGrade(e.target.value);
+                  }}
                 />
               </Field>
               <Field label="Limite de faltas" hint="Máximo de faltas no período">
@@ -231,7 +257,7 @@ export function EvaluationConfig({ discipline, onSave }) {
           </Card>
 
           <Card>
-            <CardHeader title="Regra de recuperação" subtitle="Aplicada caso a soma final fique abaixo de 7,0." />
+            <CardHeader title="Regra de recuperação" subtitle={`Aplicada caso a soma final fique abaixo de ${formattedPassingGrade}.`} />
             <div className="space-y-2 p-5">
               {RECOVERY_RULES.map((r) => {
                 const active = recoveryRule === r.id;
@@ -277,7 +303,7 @@ export function EvaluationConfig({ discipline, onSave }) {
           {describeFormula(evals)}
         </p>
         <p className="text-xs text-stone-400 dark:text-stone-500 mt-1">
-          Aprovação direta: Aluno com soma &ge; {Number(passingGrade).toFixed(1).replace('.', ',')} pontos.
+          Aprovação direta: Aluno com soma &ge; {formattedPassingGrade} pontos.
         </p>
 
         {removed.length > 0 && (

@@ -1,7 +1,21 @@
 import { useState } from 'react';
-import { ExternalLink, FileText, Paperclip, PlayCircle, Radio, Video, Pencil, Trash2 } from 'lucide-react';
+import { ExternalLink, FileText, Link2, Paperclip, PlayCircle, Radio, Video, Pencil, Trash2 } from 'lucide-react';
 import { fmtDate } from '../lib/format';
 import { Badge, Button, Card, EmptyState, Modal } from './ui';
+
+function normalizeExternalUrl(raw) {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  if (/^(javascript|data|vbscript):/i.test(trimmed)) return null;
+  const withProtocol = /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withProtocol);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
 
 /** Lista de aulas agrupadas por módulo (usada por professor e aluno) */
 export function LessonList({ lessons, showDiscipline, disciplines = [], onEdit, onDelete }) {
@@ -15,9 +29,9 @@ export function LessonList({ lessons, showDiscipline, disciplines = [], onEdit, 
     );
   }
 
-  const sorted = [...lessons].sort((a, b) => a.date.localeCompare(b.date));
+  const sorted = [...lessons].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
   const groups = sorted.reduce((acc, l) => {
-    const key = showDiscipline ? disciplines.find((d) => d.id === l.disciplineId)?.name ?? '' : l.module;
+    const key = showDiscipline ? disciplines.find((d) => d.id === l.disciplineId)?.name ?? '' : (l.module || 'Geral');
     (acc[key] ||= []).push(l);
     return acc;
   }, {});
@@ -30,32 +44,62 @@ export function LessonList({ lessons, showDiscipline, disciplines = [], onEdit, 
           <Card className="divide-y divide-stone-100 dark:divide-stone-800">
             {items.map((l) => {
               const live = l.kind === 'ao_vivo';
+              const isLink = l.kind === 'link';
+              const safeUrl = isLink ? normalizeExternalUrl(l.url) : null;
+              const hasDetails = Boolean((l.summary && l.summary.trim()) || (l.materials && l.materials.length > 0));
+
               return (
                 <div key={l.id} className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center">
                   <span
                     className={
                       live
                         ? 'grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-rose-50 text-rose-500 dark:bg-rose-950/40 dark:text-rose-300'
+                        : isLink
+                        ? 'grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#FAF5EB] text-[#8C6422] dark:bg-[#1F1C18] dark:text-[#E0A94E]'
                         : 'grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-stone-100 text-stone-500 dark:bg-stone-800 dark:text-stone-300'
                     }
                   >
-                    {live ? <Radio className="h-4 w-4" /> : <PlayCircle className="h-4 w-4" />}
+                    {live ? <Radio className="h-4 w-4" /> : isLink ? <Link2 className="h-4 w-4" /> : <PlayCircle className="h-4 w-4" />}
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="font-medium text-stone-800 dark:text-stone-100">{l.title}</p>
                       {live && <Badge tone="red">Ao vivo</Badge>}
+                      {isLink && <Badge tone="brand">Link / Material</Badge>}
                     </div>
                     <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
-                      {fmtDate(l.date, { day: '2-digit', month: 'short', weekday: 'short' })} · {live ? `às ${l.duration}` : l.duration}
+                      {fmtDate(l.date, { day: '2-digit', month: 'short', weekday: 'short' })} ·{' '}
+                      {live ? `às ${l.duration}` : l.duration || (isLink ? 'Link externo' : '—')}
                       {showDiscipline ? ` · ${l.module}` : ''}
                       {l.materials?.length ? ` · ${l.materials.length} material(is)` : ''}
+                      {isLink && !safeUrl ? ' · Link indisponível' : ''}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
-                    <Button variant="secondary" size="sm" onClick={() => setOpen(l)}>
-                      {live ? 'Ver detalhes' : 'Assistir'}
-                    </Button>
+                  <div className="flex flex-wrap items-center gap-2 self-start sm:self-center shrink-0">
+                    {isLink ? (
+                      <>
+                        {safeUrl ? (
+                          <a href={safeUrl} target="_blank" rel="noopener noreferrer">
+                            <Button size="sm">
+                              Abrir link <ExternalLink className="h-3.5 w-3.5" />
+                            </Button>
+                          </a>
+                        ) : (
+                          <Button size="sm" variant="secondary" disabled title="Link inválido ou não informado">
+                            Link indisponível
+                          </Button>
+                        )}
+                        {hasDetails && (
+                          <Button variant="secondary" size="sm" onClick={() => setOpen(l)}>
+                            Ver detalhes
+                          </Button>
+                        )}
+                      </>
+                    ) : (
+                      <Button variant="secondary" size="sm" onClick={() => setOpen(l)}>
+                        {live ? 'Ver detalhes' : 'Assistir'}
+                      </Button>
+                    )}
                     {onEdit && (
                       <Button variant="ghost" size="sm" onClick={() => onEdit(l)} title="Editar aula">
                         <Pencil className="h-3.5 w-3.5" />
@@ -68,11 +112,11 @@ export function LessonList({ lessons, showDiscipline, disciplines = [], onEdit, 
                         size="sm"
                         className="text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                         onClick={() => {
-                          if (window.confirm(`Tem certeza que deseja excluir a aula "${l.title}"?`)) {
+                          if (window.confirm(`Tem certeza que deseja excluir "${l.title}"?`)) {
                             onDelete(l.id);
                           }
                         }}
-                        title="Excluir aula"
+                        title="Excluir item"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
@@ -102,7 +146,9 @@ function embedUrl(url) {
 function LessonViewer({ lesson, onClose }) {
   if (!lesson) return null;
   const live = lesson.kind === 'ao_vivo';
-  const embed = embedUrl(lesson.url);
+  const isLink = lesson.kind === 'link';
+  const safeUrl = normalizeExternalUrl(lesson.url);
+  const embed = !live && !isLink ? embedUrl(lesson.url) : null;
 
   return (
     <Modal open onClose={onClose} title={lesson.title} description={lesson.module} size="lg">
@@ -113,10 +159,35 @@ function LessonViewer({ lesson, onClose }) {
             <p className="text-sm text-stone-600 dark:text-stone-300">
               Aula ao vivo em {fmtDate(lesson.date, { day: '2-digit', month: 'long' })}, às {lesson.duration}.
             </p>
-            {lesson.url && (
-              <a href={lesson.url} target="_blank" rel="noreferrer">
+            {safeUrl && (
+              <a href={safeUrl} target="_blank" rel="noopener noreferrer">
                 <Button>
                   Entrar na sala <ExternalLink className="h-4 w-4" />
+                </Button>
+              </a>
+            )}
+          </div>
+        ) : isLink ? (
+          <div className="flex flex-col items-center gap-3 rounded-xl border border-[#B48636]/20 bg-[#FAF5EB]/60 px-6 py-8 text-center dark:border-[#E0A94E]/20 dark:bg-[#1F1C18]/60">
+            <span className="grid h-11 w-11 place-items-center rounded-xl bg-[#FAF5EB] text-[#8C6422] dark:bg-[#282218] dark:text-[#E0A94E]">
+              <Link2 className="h-5 w-5" />
+            </span>
+            <div className="max-w-full space-y-1">
+              <p className="text-sm font-medium text-[#1D1B18] dark:text-[#EDEDE8]">
+                {lesson.duration || 'Link externo'}
+              </p>
+              {safeUrl ? (
+                <p className="break-all text-xs text-[#6E6A63] dark:text-[#9E9C96]">{safeUrl}</p>
+              ) : (
+                <p className="text-xs text-rose-600 dark:text-rose-400">
+                  Link inválido ou indisponível. Solicite a atualização ao docente.
+                </p>
+              )}
+            </div>
+            {safeUrl && (
+              <a href={safeUrl} target="_blank" rel="noopener noreferrer">
+                <Button>
+                  Abrir link <ExternalLink className="h-4 w-4" />
                 </Button>
               </a>
             )}

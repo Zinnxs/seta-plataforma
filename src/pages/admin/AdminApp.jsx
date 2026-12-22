@@ -24,6 +24,7 @@ import {
   Pencil,
   Database,
   Bell,
+  CalendarDays,
   FileCheck,
   Clock,
   Eye,
@@ -35,6 +36,7 @@ import { disciplineStats, computeResult } from '../../lib/grades';
 import { fmtGrade, personName } from '../../lib/format';
 import { GradesTable } from '../../components/GradesTable';
 import { EvaluationConfig } from '../../components/EvaluationConfig';
+import { DisciplineForum } from '../../components/DisciplineForum';
 import { NewUserModal } from '../../components/Modals/NewUserModal';
 import { EditUserModal } from '../../components/Modals/EditUserModal';
 import { NewDisciplineAdminModal } from '../../components/Modals/NewDisciplineAdminModal';
@@ -42,6 +44,7 @@ import { EditDisciplineModal } from '../../components/Modals/EditDisciplineModal
 import { AdminAnnouncementsView } from './AdminAnnouncementsView';
 import { AdminEnrollmentDocsView } from './AdminEnrollmentDocsView';
 import { AdminInternshipView } from './AdminInternshipView';
+import { AdminCalendarView } from './AdminCalendarView';
 import { 
   Badge, 
   Button, 
@@ -80,7 +83,7 @@ export function AdminApp({ onOpenSupabaseConfig }) {
 
   const [page, setPage] = useState('visao_geral');
   const [selectedDiscId, setSelectedDiscId] = useState(data.disciplines?.[0]?.id);
-  const [adminTab, setAdminTab] = useState('notas'); // 'notas' | 'criterios'
+  const [adminTab, setAdminTab] = useState('notas'); // 'notas' | 'criterios' | 'forum'
 
   // Modais de Criação e Edição
   const [newUserModalOpen, setNewUserModalOpen] = useState(false);
@@ -130,9 +133,10 @@ export function AdminApp({ onOpenSupabaseConfig }) {
   const nav = [
     { id: 'visao_geral', label: 'Visão geral', icon: Building2 },
     { id: 'usuarios', label: 'Alunos e Professores', icon: Users, count: data.students.length + data.professors.length },
-    { id: 'estagios', label: 'Horas de Estágio', icon: Clock, count: pendingInternshipsCount || undefined },
+    { id: 'estagios', label: 'Horas de Estágio', icon: Clock, count: pendingInternshipsCount > 0 ? pendingInternshipsCount : undefined },
     { id: 'documentos', label: 'Documentos de Matrícula', icon: FileCheck, count: pendingDocsReviewCount || undefined },
     { id: 'disciplinas', label: 'Diários e matérias', icon: BookOpen, count: data.disciplines.length },
+    { id: 'calendario', label: 'Calendário Semestral', icon: CalendarDays },
     { id: 'recuperacao', label: 'Alunos em recuperação', icon: AlertTriangle, count: totalRecoveryCount },
     { id: 'avisos', label: 'Quadro de avisos', icon: Bell, count: data.announcements.length },
     { id: 'infra_proposta', label: 'Custos e Servidor NAS', icon: Server },
@@ -181,6 +185,10 @@ export function AdminApp({ onOpenSupabaseConfig }) {
 
       {page === 'estagios' && (
         <AdminInternshipView />
+      )}
+
+      {page === 'calendario' && (
+        <AdminCalendarView />
       )}
 
       {page === 'disciplinas' && (
@@ -845,6 +853,7 @@ function AdminDisciplinesView({
           tabs={[
             { id: 'notas', label: 'Auditoria de Notas' },
             { id: 'criterios', label: 'Critérios de Avaliação' },
+            { id: 'forum', label: 'Fórum da Matéria' },
           ]}
         />
       </div>
@@ -867,8 +876,13 @@ function AdminDisciplinesView({
         <EvaluationConfig
           key={discipline.id}
           discipline={discipline}
+          canEditPassingGrade={true}
           onSave={onSaveConfig}
         />
+      )}
+
+      {tab === 'forum' && (
+        <DisciplineForum key={discipline.id} discipline={discipline} />
       )}
     </>
   );
