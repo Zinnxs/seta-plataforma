@@ -50,7 +50,8 @@ import {
   Button, 
   Card, 
   CardHeader, 
-  DisciplineSelect, 
+  DisciplineSelect,
+  DisciplineStatusSelect,
   PageHeader, 
   Stat, 
   Tabs,
@@ -796,25 +797,10 @@ function AdminDisciplinesView({
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <DisciplineSelect disciplines={disciplines} value={discipline.id} onChange={onChangeDiscipline} />
-            <div className="flex items-center gap-1.5 bg-stone-100 dark:bg-stone-800/80 px-2.5 py-1.5 rounded-xl border border-stone-200 dark:border-stone-700/60 text-xs">
-              <span className="text-stone-400 font-medium">Arquivo:</span>
-              <select
-                value={discipline.status || (discipline.gradesClosed ? 'concluida' : 'em_andamento')}
-                onChange={(e) => onSetStatus && onSetStatus(discipline.id, e.target.value)}
-                className="bg-transparent font-semibold text-stone-800 dark:text-stone-100 focus:outline-none cursor-pointer"
-                title="Alterar situação no arquivo de matérias"
-              >
-                <option value="em_andamento" className="bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100">
-                  🟡 Em Andamento
-                </option>
-                <option value="concluida" className="bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100">
-                  🟢 Concluída (Arquivada)
-                </option>
-                <option value="futura" className="bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100">
-                  ⚪ Futura / Planejada
-                </option>
-              </select>
-            </div>
+            <DisciplineStatusSelect
+              value={discipline.status || (discipline.gradesClosed ? 'concluida' : 'em_andamento')}
+              onChange={(nextStatus) => onSetStatus && onSetStatus(discipline.id, nextStatus)}
+            />
             <Button size="sm" onClick={onOpenNewDiscipline}>
               <Plus className="h-3.5 w-3.5" /> Nova Matéria
             </Button>

@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { STATUS } from '../lib/grades';
 import { initials } from '../lib/format';
 
@@ -290,19 +290,304 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, text, confirmLa
   );
 }
 
-/* ---------- Seletor de disciplina ---------- */
-export function DisciplineSelect({ disciplines, value, onChange }) {
+/* ---------- Seletores customizados de disciplina e status ---------- */
+const DISCIPLINE_STATUS_OPTIONS = [
+  {
+    id: 'em_andamento',
+    label: 'Em andamento',
+    description: 'Disciplina ativa no período atual',
+    dot: 'bg-amber-500 dark:bg-amber-400',
+    ring: 'ring-amber-500/20 dark:ring-amber-400/20',
+    pill: 'border-amber-500/25 bg-amber-50/90 text-amber-800 hover:bg-amber-100/70 dark:border-amber-400/25 dark:bg-amber-500/10 dark:text-amber-300 dark:hover:bg-amber-500/15',
+  },
+  {
+    id: 'concluida',
+    label: 'Concluída',
+    description: 'Arquivada como disciplina finalizada',
+    dot: 'bg-emerald-500 dark:bg-emerald-400',
+    ring: 'ring-emerald-500/20 dark:ring-emerald-400/20',
+    pill: 'border-emerald-500/25 bg-emerald-50/90 text-emerald-800 hover:bg-emerald-100/70 dark:border-emerald-400/25 dark:bg-emerald-500/10 dark:text-emerald-300 dark:hover:bg-emerald-500/15',
+  },
+  {
+    id: 'futura',
+    label: 'Futura',
+    description: 'Planejada para próximos semestres',
+    dot: 'bg-stone-400 dark:bg-stone-500',
+    ring: 'ring-stone-400/20 dark:ring-stone-500/20',
+    pill: 'border-black/[0.08] bg-stone-100/90 text-[#5C5852] hover:bg-stone-200/70 dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-[#C8C6BE] dark:hover:bg-white/[0.1]',
+  },
+];
+
+const DISCIPLINE_STATUS_MAP = Object.fromEntries(
+  DISCIPLINE_STATUS_OPTIONS.map((item) => [item.id, item])
+);
+
+function getDisciplineStatusMeta(discipline) {
+  const st = discipline?.status || (discipline?.gradesClosed ? 'concluida' : 'em_andamento');
+  return DISCIPLINE_STATUS_MAP[st] || DISCIPLINE_STATUS_MAP.em_andamento;
+}
+
+export function DisciplineSelect({ disciplines = [], value, onChange, className }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const rootRef = useRef(null);
+  const triggerRef = useRef(null);
+
+  const selected = disciplines.find((d) => d.id === value) || disciplines[0] || null;
+  const selectedMeta = getDisciplineStatusMeta(selected);
+  const normalizedQuery = query.trim().toLowerCase();
+  const filtered = normalizedQuery
+    ? disciplines.filter((d) =>
+        `${d.code || ''} ${d.name || ''}`.toLowerCase().includes(normalizedQuery)
+      )
+    : disciplines;
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleOutside = (e) => {
+      if (rootRef.current && !rootRef.current.contains(e.target)) {
+        setOpen(false);
+        setQuery('');
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        setQuery('');
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [open]);
+
+  const toggleOpen = () => {
+    if (disciplines.length === 0) return;
+    setOpen((prev) => {
+      if (prev) setQuery('');
+      return !prev;
+    });
+  };
+
   return (
-    <Select value={value} onChange={(e) => onChange(e.target.value)} className="w-full sm:w-80 font-mono text-xs">
-      {disciplines.map((d) => {
-        const st = d.status || (d.gradesClosed ? 'concluida' : 'em_andamento');
-        const prefix = st === 'concluida' ? '✓' : st === 'futura' ? '○' : '•';
-        return (
-          <option key={d.id} value={d.id}>
-            [{prefix}] {d.code} · {d.name}
-          </option>
-        );
-      })}
-    </Select>
+    <div ref={rootRef} className={cn('relative w-full sm:w-80', className)}>
+      <button
+        ref={triggerRef}
+        type="button"
+        disabled={disciplines.length === 0}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={toggleOpen}
+        className={cn(
+          'flex h-9 w-full cursor-pointer items-center gap-2 rounded-xl border border-black/[0.08] bg-white px-3 text-left transition-all hover:border-[#B48636]/45 focus-visible:outline-none focus-visible:border-[#B48636] focus-visible:ring-2 focus-visible:ring-[#B48636]/20 disabled:cursor-not-allowed disabled:opacity-55 dark:border-white/[0.1] dark:bg-[#1B1C22] dark:hover:border-[#E0A94E]/45 dark:focus-visible:border-[#E0A94E] dark:focus-visible:ring-[#E0A94E]/20',
+          open && 'border-[#B48636] ring-2 ring-[#B48636]/15 dark:border-[#E0A94E] dark:ring-[#E0A94E]/20'
+        )}
+      >
+        {selected ? (
+          <>
+            <span
+              className={cn('h-2 w-2 shrink-0 rounded-full ring-2', selectedMeta.dot, selectedMeta.ring)}
+              title={selectedMeta.label}
+            />
+            <span className="shrink-0 rounded-md border border-[#B48636]/15 bg-[#FAF5EB] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#8C6422] dark:border-[#E0A94E]/20 dark:bg-[#E0A94E]/12 dark:text-[#E0A94E]">
+              {selected.code}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-xs sm:text-sm font-medium text-[#1D1B18] dark:text-[#EDEDE8]">
+              {selected.name}
+            </span>
+          </>
+        ) : (
+          <span className="flex-1 truncate text-xs text-[#98948C] dark:text-[#686762]">
+            Nenhuma matéria disponível
+          </span>
+        )}
+        <ChevronDown
+          className={cn(
+            'h-4 w-4 shrink-0 text-[#6E6A63] transition-transform duration-150 dark:text-[#9E9C96]',
+            open && 'rotate-180 text-[#B48636] dark:text-[#E0A94E]'
+          )}
+          strokeWidth={1.75}
+        />
+      </button>
+
+      {open && (
+        <div
+          role="listbox"
+          aria-label="Selecionar matéria"
+          className="absolute left-0 z-40 mt-1.5 w-full min-w-[280px] rounded-xl border border-black/[0.08] bg-white p-1.5 shadow-xl shadow-black/10 dark:border-white/[0.1] dark:bg-[#1B1C22] dark:shadow-black/50"
+        >
+          <div className="px-2.5 pt-1 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-[#98948C] dark:text-[#686762]">
+            Selecionar matéria ({disciplines.length})
+          </div>
+
+          {disciplines.length > 6 && (
+            <div className="relative px-1 pb-1.5">
+              <Search className="pointer-events-none absolute left-3.5 top-[11px] h-3.5 w-3.5 text-[#98948C] dark:text-[#686762]" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Buscar por código ou nome..."
+                className="h-8 w-full rounded-lg border border-black/[0.08] bg-stone-50 pl-8 pr-2.5 text-xs text-[#1D1B18] outline-none transition placeholder:text-[#98948C] focus:border-[#B48636] focus:bg-white focus:ring-2 focus:ring-[#B48636]/15 dark:border-white/[0.08] dark:bg-[#15161B] dark:text-[#EDEDE8] dark:placeholder:text-[#686762] dark:focus:border-[#E0A94E] dark:focus:ring-[#E0A94E]/20"
+              />
+            </div>
+          )}
+
+          <div className="max-h-64 overflow-y-auto space-y-0.5">
+            {filtered.length === 0 ? (
+              <p className="px-3 py-4 text-center text-xs text-[#98948C] dark:text-[#686762]">
+                Nenhuma matéria encontrada.
+              </p>
+            ) : (
+              filtered.map((d) => {
+                const meta = getDisciplineStatusMeta(d);
+                const isSelected = d.id === selected?.id;
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    onClick={() => {
+                      onChange?.(d.id);
+                      setQuery('');
+                      setOpen(false);
+                    }}
+                    className={cn(
+                      'flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors',
+                      isSelected
+                        ? 'bg-[#FAF5EB] dark:bg-[#E0A94E]/10'
+                        : 'hover:bg-stone-100/80 dark:hover:bg-white/[0.05]'
+                    )}
+                  >
+                    <span className={cn('h-2 w-2 shrink-0 rounded-full ring-2', meta.dot, meta.ring)} />
+                    <span className="shrink-0 rounded-md border border-[#B48636]/15 bg-[#FAF5EB] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#8C6422] dark:border-[#E0A94E]/20 dark:bg-[#E0A94E]/12 dark:text-[#E0A94E]">
+                      {d.code}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs sm:text-sm font-medium text-[#1D1B18] dark:text-[#EDEDE8]">
+                        {d.name}
+                      </p>
+                      <p className="text-[11px] text-[#6E6A63] dark:text-[#9E9C96]">
+                        {meta.label}
+                      </p>
+                    </div>
+                    {isSelected && (
+                      <Check className="h-4 w-4 shrink-0 text-[#B48636] dark:text-[#E0A94E]" strokeWidth={2} />
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function DisciplineStatusSelect({ value = 'em_andamento', onChange, disabled = false, className }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+  const triggerRef = useRef(null);
+  const active = DISCIPLINE_STATUS_MAP[value] || DISCIPLINE_STATUS_MAP.em_andamento;
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleOutside = (e) => {
+      if (rootRef.current && !rootRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={rootRef} className={cn('relative inline-block', className)}>
+      <button
+        ref={triggerRef}
+        type="button"
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        title="Alterar situação no arquivo de matérias"
+        onClick={() => !disabled && setOpen((prev) => !prev)}
+        className={cn(
+          'inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl border px-3 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B48636]/30 disabled:cursor-not-allowed disabled:opacity-55 dark:focus-visible:ring-[#E0A94E]/30',
+          active.pill,
+          open && 'ring-2 ring-[#B48636]/20 dark:ring-[#E0A94E]/25'
+        )}
+      >
+        <span className={cn('h-2 w-2 shrink-0 rounded-full ring-2', active.dot, active.ring)} />
+        <span className="whitespace-nowrap">{active.label}</span>
+        <ChevronDown
+          className={cn('h-3.5 w-3.5 shrink-0 opacity-75 transition-transform duration-150', open && 'rotate-180')}
+          strokeWidth={1.75}
+        />
+      </button>
+
+      {open && (
+        <div
+          role="listbox"
+          aria-label="Situação da matéria"
+          className="absolute left-0 sm:left-auto sm:right-0 z-40 mt-1.5 w-64 rounded-xl border border-black/[0.08] bg-white p-1.5 shadow-xl shadow-black/10 dark:border-white/[0.1] dark:bg-[#1B1C22] dark:shadow-black/50"
+        >
+          <div className="px-2.5 pt-1 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-[#98948C] dark:text-[#686762]">
+            Situação da matéria
+          </div>
+          <div className="space-y-0.5">
+            {DISCIPLINE_STATUS_OPTIONS.map((item) => {
+              const isSelected = item.id === active.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  onClick={() => {
+                    onChange?.(item.id);
+                    setOpen(false);
+                  }}
+                  className={cn(
+                    'flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors',
+                    isSelected
+                      ? 'bg-[#FAF5EB] dark:bg-[#E0A94E]/10'
+                      : 'hover:bg-stone-100/80 dark:hover:bg-white/[0.05]'
+                  )}
+                >
+                  <span className={cn('h-2 w-2 shrink-0 rounded-full ring-2', item.dot, item.ring)} />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-[#1D1B18] dark:text-[#EDEDE8]">
+                      {item.label}
+                    </p>
+                    <p className="text-[11px] text-[#6E6A63] dark:text-[#9E9C96]">
+                      {item.description}
+                    </p>
+                  </div>
+                  {isSelected && (
+                    <Check className="h-4 w-4 shrink-0 text-[#B48636] dark:text-[#E0A94E]" strokeWidth={2} />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
